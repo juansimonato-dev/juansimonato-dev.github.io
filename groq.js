@@ -34,8 +34,8 @@ export const STYLE_PROMPT = 'Conversación familiar en español rioplatense de A
 const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9ñ ]/g, ' ').replace(/\s+/g, ' ').trim();
 
 /** Texto de contexto para Whisper: estilo argentino + vocabulario propio + lo último que se dijo (mejora mucho las frases cortas). */
-export function buildPrompt(words = [], context = '') {
-  const head = STYLE_PROMPT + (words.length ? ' Vocabulario: ' + words.join(', ') + '.' : '');
+export function buildPrompt(words = [], context = '', style = STYLE_PROMPT) {
+  const head = style + (words.length ? ' Vocabulario: ' + words.join(', ') + '.' : '');
   const ctx = String(context || '').trim().slice(-220);
   return (ctx ? head.slice(0, 380) + ' ' + ctx : head.slice(0, 600));
 }
@@ -46,15 +46,15 @@ export function echoesPrompt(text, prompt) {
   return t.length >= 20 && norm(prompt).includes(t);
 }
 
-export async function transcribeGroq({ key, audio, model = 'whisper-large-v3-turbo', words = [], context = '', timeoutMs = 15000, fetchImpl }) {
+export async function transcribeGroq({ key, audio, model = 'whisper-large-v3-turbo', words = [], context = '', language = 'es', style = STYLE_PROMPT, timeoutMs = 15000, fetchImpl }) {
   const f = fetchImpl || fetch;
   const fd = new FormData();
   fd.append('file', wavBlob(audio), 'frase.wav');
   fd.append('model', model);
-  fd.append('language', 'es');
+  fd.append('language', language);
   fd.append('temperature', '0');
   fd.append('response_format', 'verbose_json');
-  const prompt = buildPrompt(words, context);
+  const prompt = buildPrompt(words, context, style);
   fd.append('prompt', prompt);
   const ctl = new AbortController();
   const to = setTimeout(() => ctl.abort(), timeoutMs);

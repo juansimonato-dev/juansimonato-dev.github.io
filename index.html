@@ -156,6 +156,11 @@
     </select>
   </label>
 
+  <label>Idioma que se habla
+    <select id="lang"></select>
+  </label>
+  <p class="hint">Por defecto, español rioplatense. Podés cambiarlo si la conversación es en otro idioma.</p>
+
   <label>Calidad de transcripción
     <select id="model"></select>
   </label>
@@ -233,7 +238,9 @@
 
   <h3>Sobre Teleo</h3>
   <p class="hint">Teleo es una app gratuita para personas con hipoacusia, hecha por una familia para comunicarse mejor. <span id="aboutVer"></span></p>
-  <div id="aboutDonate" hidden><p id="aboutDonateText" class="hint"></p><a id="aboutDonateBtn" class="btnlink" target="_blank" rel="noopener">💙 Apoyar Teleo</a></div>
+  <div id="aboutDonate" hidden><p id="aboutDonateText" class="hint"></p><a id="aboutDonateBtn" class="btnlink" target="_blank" rel="noopener">💙 Apoyar Teleo</a>
+    <p id="aboutAlias" class="hint" hidden><span id="aboutAliasLabel"></span>: <b id="aboutAliasVal"></b> <button id="aboutAliasCopy" class="btnlink" type="button">Copiar</button></p></div>
+  <p id="aboutContact" class="hint" hidden>¿Querés que el logo de tu empresa o comercio aparezca en Teleo? Escribinos a <a id="aboutContactLink"></a>.</p>
   <p id="aboutThanks" class="hint" hidden></p>
   <div id="aboutSponsors" class="sponsors"></div>
   <p class="hint"><a href="sitio/privacidad.html" target="_blank" rel="noopener">Política de privacidad</a> · <a href="sitio/index.html" target="_blank" rel="noopener">Sitio de Teleo</a></p>

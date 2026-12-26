@@ -15,4 +15,4 @@ Teleo muestra en pantalla, en tiempo real, lo que se habla a tu alrededor. Fue c
 
 Privacidad: el audio solo se envía a un servicio de transcripción si vos lo activás con tu propia clave. No hay cuentas ni publicidad. Política: https://juansimonato-dev.github.io/sitio/privacidad.html
 
-**Categoría:** Herramientas (o Salud y bienestar)   **Contacto:** (tu email)
+**Categoría:** Herramientas (o Salud y bienestar)   **Contacto:** juansimonato@gmail.com

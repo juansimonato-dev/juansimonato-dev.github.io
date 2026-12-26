@@ -99,7 +99,7 @@ async function doAsr({ id, audio, wantEmbedding, embAudio, also }) {
   let text = '';
   let error = null;
   try {
-    const r = await asr(audio, { language: 'spanish', task: 'transcribe', max_new_tokens: 220 });
+    const r = await asr(audio, { language: LANG, task: 'transcribe', max_new_tokens: 220 });
     text = (Array.isArray(r) ? r.map((x) => x.text).join(' ') : r.text || '').trim();
   } catch (e) {
     error = String(e?.message || e);
@@ -126,8 +126,11 @@ async function pump() {
   running = false;
 }
 
+let LANG = 'spanish';
 self.onmessage = (e) => {
   const m = e.data;
+  if (m.language) LANG = m.language;
+  if (m.type === 'lang') return;
   if (m.type === 'load') load(m);
   else if (m.type === 'embedOnly') { // la transcripción vino de afuera: solo se saca la huella de voz
     embQ.push({ id: m.id, audio: m.audio });

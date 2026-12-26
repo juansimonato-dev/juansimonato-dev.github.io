@@ -14,7 +14,16 @@ const MODELS = {
   base: { id: 'Xenova/whisper-base', label: 'Equilibrado (recomendado) · ~90 MB', mb: 90 },
   small: { id: 'Xenova/whisper-small', label: 'Preciso (más lento, para equipos potentes) · ~280 MB', mb: 280 },
 };
-const DEF = { fs: 34, theme: 'dark', model: 'base', th: 0.80, words: '', mic: '', gain: 6, cloud: true, cloudKey: '', engine: '', roomOn: false, groqKey: '', groqModel: 'whisper-large-v3-turbo', saveCredit: false, dgOk: false, threads: true, hostMode: 'near', nearSens: 17, dgSec: 0, dgBal: null, skipVoice: false, skipSec: 0 };
+const LANGS = {
+  'es-AR': { label: 'Español rioplatense (Argentina, Uruguay)', dg: 'es-419', groq: 'es', whisper: 'spanish', style: undefined },
+  'es': { label: 'Español (otros países)', dg: 'es', groq: 'es', whisper: 'spanish', style: 'Conversación familiar en español.' },
+  'en': { label: 'English', dg: 'en', groq: 'en', whisper: 'english', style: 'A casual family conversation in English.' },
+  'pt': { label: 'Português', dg: 'pt', groq: 'pt', whisper: 'portuguese', style: 'Uma conversa de família em português.' },
+  'fr': { label: 'Français', dg: 'fr', groq: 'fr', whisper: 'french', style: 'Une conversation de famille en français.' },
+  'it': { label: 'Italiano', dg: 'it', groq: 'it', whisper: 'italian', style: 'Una conversazione di famiglia in italiano.' },
+  'de': { label: 'Deutsch', dg: 'de', groq: 'de', whisper: 'german', style: 'Ein Familiengespräch auf Deutsch.' },
+};
+const DEF = { lang: 'es-AR', fs: 34, theme: 'dark', model: 'base', th: 0.80, words: '', mic: '', gain: 6, cloud: true, cloudKey: '', engine: '', roomOn: false, groqKey: '', groqModel: 'whisper-large-v3-turbo', saveCredit: false, dgOk: false, threads: true, hostMode: 'near', nearSens: 17, dgSec: 0, dgBal: null, skipVoice: false, skipSec: 0 };
 
 /* ───────────── Estado y persistencia ───────────── */
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
@@ -23,6 +32,8 @@ const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString
 
 const S = { ...DEF, ...load('tx.settings', {}) };
 if (!MODELS[S.model]) S.model = 'base';
+if (!LANGS[S.lang]) S.lang = 'es-AR';
+const LG = () => LANGS[S.lang] || LANGS['es-AR'];
 if (!S.thv) { if (S.th === 0.85) S.th = 0.80; S.thv = 1; } // el valor 0,85 era demasiado exigente en micrófonos de tablet
 if (!S.engine) S.engine = (S.cloud && S.cloudKey) ? 'deepgram' : 'local'; // ajustes de versiones anteriores
 if (!GROQ_MODELS[S.groqModel]) S.groqModel = 'whisper-large-v3-turbo';
@@ -69,6 +80,15 @@ function applySettings() {
 }
 $('model').innerHTML = Object.entries(MODELS).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('');
 $('model').value = S.model;
+$('lang').innerHTML = Object.entries(LANGS).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('');
+$('lang').value = S.lang;
+$('lang').onchange = (e) => {
+  S.lang = e.target.value; saveSettings();
+  try { worker?.postMessage({ type: 'lang', language: LG().whisper }); } catch {}
+  addLog('Idioma: ' + LG().label);
+  if (cloud) { try { cloud.close(); } catch {} }   // la conexión con Deepgram se rehace sola con el idioma nuevo
+  setNotice(S.lang === 'es-AR' ? '' : 'Idioma cambiado. Los modelos locales rinden mejor en español; para otros idiomas conviene Deepgram o Groq.');
+};
 $('threads').checked = !!S.threads;
 $('threads').onchange = (e) => { S.threads = e.target.checked; threadFail = false; saveSettings(); if (S.threads && !self.crossOriginIsolated) { sessionStorage.removeItem('tx.iso'); location.reload(); } else startWorker(); };
 $('fs').oninput = (e) => { S.fs = +e.target.value; applySettings(); saveSettings(); };
@@ -333,7 +353,7 @@ function startWorker() {
   addLog(`${new Date().toLocaleTimeString('es-AR')} Iniciando motor (${MODELS[S.model].id})`);
   loadStage = 'transcripción';
   const useThreads = !!(S.threads && self.crossOriginIsolated && !threadFail);
-  worker.postMessage({ type: 'load', asrModel: MODELS[S.model].id, spkModel: SPK_MODEL, threads: useThreads });
+  worker.postMessage({ type: 'load', asrModel: MODELS[S.model].id, spkModel: SPK_MODEL, threads: useThreads, language: LG().whisper });
   curThreads = useThreads;
   clearTimeout(loadTimer);
   loadTimer = setTimeout(() => {
@@ -588,10 +608,10 @@ async function remotePhrase(audio, l, fixed) {
   let text = null;
   try {
     if (S.engine === 'deepgram' && S.cloudKey && navigator.onLine && Date.now() >= dgPause) {
-      try { dgAcc += audio.length / SAMPLE_RATE; text = (await transcribePhraseWS({ key: S.cloudKey, audio, keyterms: words() })).text; dgFails = 0; }
+      try { dgAcc += audio.length / SAMPLE_RATE; text = (await transcribePhraseWS({ key: S.cloudKey, audio, keyterms: words(), language: LG().dg })).text; dgFails = 0; }
       catch (e) { addLog(`Deepgram (celular): ${e.message}. Esa frase la hago en el equipo.`); if (++dgFails >= 2) { dgFails = 0; dgPause = Date.now() + 20000; } }
     } else if (groqWanted() || (S.engine === 'deepgram' && S.groqKey && navigator.onLine && Date.now() >= groqPause)) {
-      try { text = (await transcribeGroq({ key: S.groqKey, audio, model: S.groqModel, words: words(), context: recentContext() })).text; groqFails = 0; }
+      try { text = (await transcribeGroq({ key: S.groqKey, audio, model: S.groqModel, words: words(), context: recentContext(), language: LG().groq, style: LG().style })).text; groqFails = 0; }
       catch (e) {
         addLog(`Groq (celular): ${e.message}. Esa frase la hago en el equipo.`);
         if (e instanceof GroqError && (e.status === 401 || e.status === 403)) groqPauseFor(3600e3);
@@ -823,7 +843,7 @@ async function groqLine(audio, l) {
   const keep = audio.slice();
   groqBusy++; updateLive();
   try {
-    const r = await transcribeGroq({ key: S.groqKey, audio, model: S.groqModel, words: words(), context: recentContext() });
+    const r = await transcribeGroq({ key: S.groqKey, audio, model: S.groqModel, words: words(), context: recentContext(), language: LG().groq, style: LG().style });
     groqFails = 0; groqNoted = false;
     const text = cleanTranscript(applyCustomWords(r.text, words()));
     if (!text) { removeLine(l.id); return; }
@@ -1226,7 +1246,7 @@ async function connectCloud() {
   let c = null;
   for (const diarize of [true, false]) {
     const cand = new CloudASR({
-      key: S.cloudKey, keyterms: words(), diarize,
+      key: S.cloudKey, keyterms: words(), diarize, language: LG().dg,
       onInterim: onCloudInterim, onFinal: onCloudFinal, onUtteranceEnd: closeLive,
       onError: (m) => addLog('Nube: ' + m),
       onClose: (code) => { if (cloud === cand) onCloudClosed('código ' + code); },
@@ -1353,7 +1373,13 @@ function renderSponsors() {
   const d = sponsorData, list = d?.sponsors || [];
   const url = !IN_PLAY && d?.donate?.url && /^https?:\/\//.test(d.donate.url) ? d.donate.url : '';
   if (IN_PLAY) document.querySelectorAll('a[href="sitio/index.html"]').forEach((a) => { a.hidden = true; });
-  $('aboutDonate').hidden = !url; if (url) { $('aboutDonateBtn').href = url; $('aboutDonateText').textContent = d.donate.text || ''; }
+  const alias = !IN_PLAY && d?.donate?.alias ? String(d.donate.alias) : '';
+  $('aboutDonate').hidden = !url && !alias; $('aboutDonateText').textContent = d?.donate?.text || '';
+  $('aboutDonateBtn').hidden = !url; if (url) $('aboutDonateBtn').href = url;
+  $('aboutAlias').hidden = !alias;
+  if (alias) { $('aboutAliasLabel').textContent = d.donate.aliasLabel || 'Alias'; $('aboutAliasVal').textContent = alias; $('aboutAliasCopy').onclick = async (e) => { try { await navigator.clipboard.writeText(alias); e.target.textContent = '¡Copiado!'; } catch { e.target.textContent = 'Copialo a mano'; } setTimeout(() => { e.target.textContent = 'Copiar'; }, 2500); }; }
+  const mail = d?.contact && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.contact) ? d.contact : '';
+  $('aboutContact').hidden = !mail; if (mail) { $('aboutContactLink').href = 'mailto:' + mail + '?subject=Logo%20en%20Teleo'; $('aboutContactLink').textContent = mail; }
   $('aboutThanks').hidden = !list.length; $('aboutThanks').textContent = d?.thanks || 'Con el apoyo de';
   $('aboutSponsors').replaceChildren(...sponsorNodes(list));
   const strip = $('sponsorStrip'); // solo en la pantalla vacía: nunca aparece mientras hay conversación
@@ -1362,6 +1388,7 @@ function renderSponsors() {
     const head = list.length ? Object.assign(document.createElement('span'), { className: 'st', textContent: d?.thanks || 'Con el apoyo de' }) : null;
     strip.replaceChildren(...(head ? [head] : []), ...nodes);
     if (url) { const a = Object.assign(document.createElement('a'), { href: url, target: '_blank', rel: 'noopener', textContent: '💙 Apoyar Teleo', className: 'btnlink' }); strip.append(document.createElement('br'), a); }
+    else if (alias) strip.append(document.createElement('br'), Object.assign(document.createElement('span'), { className: 'st', textContent: '💙 Apoyá Teleo · ' + (d.donate.aliasLabel || 'Alias') + ': ' + alias }));
   }
 }
 

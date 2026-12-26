@@ -1,9 +1,11 @@
 {
   "donate": {
     "url": "",
+    "alias": "cache70.mp",
+    "aliasLabel": "Alias de Mercado Pago",
     "text": "Teleo es gratis para quien la necesita. Si te sirve, podés ayudar a mantenerla."
   },
   "thanks": "Con el apoyo de",
   "sponsors": [],
-  "contact": ""
+  "contact": "juansimonato@gmail.com"
 }

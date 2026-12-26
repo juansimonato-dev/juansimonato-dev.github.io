@@ -51,9 +51,12 @@
   try {
     const d = await (await fetch('../sponsors.json', { cache: 'no-cache' })).json();
     if (d.contact) { const m = document.getElementById('mail'); m.href = 'mailto:' + d.contact; m.textContent = d.contact; }
-    if (d.donate && /^https?:\/\//.test(d.donate.url || '')) {
+    const hasUrl = d.donate && /^https?:\/\//.test(d.donate.url || ''), alias = d.donate?.alias || '';
+    if (hasUrl || alias) {
       document.getElementById('donateBox').hidden = false; document.getElementById('donateNone').hidden = true;
-      document.getElementById('donateText').textContent = d.donate.text || ''; document.getElementById('donateBtn').href = d.donate.url;
+      document.getElementById('donateText').textContent = d.donate.text || '';
+      const b = document.getElementById('donateBtn'); b.hidden = !hasUrl; if (hasUrl) b.href = d.donate.url;
+      if (alias) { const p = document.createElement('p'); p.innerHTML = '<b></b>: <code></code> <button type="button" class="btn">Copiar alias</button>'; p.querySelector('b').textContent = d.donate.aliasLabel || 'Alias'; p.querySelector('code').textContent = alias; const bt = p.querySelector('button'); bt.onclick = async () => { try { await navigator.clipboard.writeText(alias); bt.textContent = '¡Copiado!'; } catch { bt.textContent = 'Copialo a mano'; } }; document.getElementById('donateBox').append(p); }
     }
     const list = (d.sponsors || []).filter((s) => s.logo);
     if (list.length) {
