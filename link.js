@@ -8,7 +8,10 @@ export const peerId = (code) => 'teleo-' + normCode(code);
 
 /** Opciones del servidor de señalización. Por defecto, el público de PeerJS. Para pruebas: ?peerhost=…&peerport=…&peerpath=…&peersecure=1 */
 export function peerOptions(params) {
-  const o = { debug: 0 };
+  const o = { debug: 0, config: { iceServers: [
+    { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] },
+    { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
+  ], iceCandidatePoolSize: 2 } };
   const host = params?.get?.('peerhost');
   if (host) {
     o.host = host; o.port = +(params.get('peerport') || 9000); o.path = params.get('peerpath') || '/';
@@ -44,17 +47,26 @@ export function loadPeerLib() {
 
 /** Lado tablet: abre una sala y recibe el audio de los celulares. */
 export class RemoteHost {
-  constructor({ code, opts = {}, onJoin, onAudio, onLeave, onCtl }) { Object.assign(this, { code, opts, onJoin, onAudio, onLeave, onCtl }); this.peers = new Map(); this.peer = null; }
+  constructor({ code, opts = {}, onJoin, onAudio, onLeave, onCtl, onLog, onDead }) { Object.assign(this, { code, opts, onJoin, onAudio, onLeave, onCtl, onLog, onDead }); this.peers = new Map(); this.peer = null; }
   async start() {
     const Peer = await loadPeerLib();
     await new Promise((resolve, reject) => {
       this.peer = new Peer(peerId(this.code), this.opts);
       this.peer.on('open', resolve);
       this.peer.on('error', (e) => { if (!this.open) reject(new Error(e.type === 'unavailable-id' ? 'ese código ya está en uso' : (e.type === 'network' || e.type === 'server-error' || e.type === 'socket-error') ? 'no hay conexión con el servicio de salas (revisá internet)' : String(e.message || e.type))); });
-      this.peer.on('connection', (conn) => this._conn(conn));
-      this.peer.on('disconnected', () => { try { this.peer.reconnect(); } catch {} });
+      this.peer.on('connection', (conn) => { this.onLog?.('Un celular está intentando conectarse…'); this._conn(conn); });
+      this.peer.on('disconnected', () => { this.onLog?.('La sala perdió contacto con el servicio; reconecto…'); try { this.peer.reconnect(); } catch {} });
     });
     this.open = true;
+    // la sala tiene que seguir registrada en el servicio: si la tablet durmió o se cortó el internet, se reconecta sola
+    this.peer.on('error', (e) => { if (e.type === 'unavailable-id' || e.type === 'network' || e.type === 'server-error' || e.type === 'socket-error') this.onLog?.('Sala: ' + e.type); });
+    this._keep = setInterval(() => this.check(), 6000);
+    this._vis = () => { if (!document.hidden) this.check(); }; document.addEventListener('visibilitychange', this._vis);
+  }
+  check() {
+    const p = this.peer; if (!p) return;
+    if (p.destroyed) { this.onLog?.('La sala se cerró sola; la vuelvo a abrir.'); this.onDead?.(); return; }
+    if (p.disconnected) { try { p.reconnect(); } catch {} }
   }
   _conn(conn) {
     conn.on('data', (d) => {
@@ -67,7 +79,7 @@ export class RemoteHost {
   }
   /** Desconecta un celular: se le avisa para que no vuelva a conectarse solo. */
   kick(pid) { const p = this.peers.get(pid); if (!p) return; try { p.conn.send({ kick: true }); } catch {} this.peers.delete(pid); this.onLeave?.(pid); setTimeout(() => { try { p.conn.close(); } catch {} }, 400); }
-  stop() { for (const { conn } of this.peers.values()) try { conn.close(); } catch {} this.peers.clear(); try { this.peer?.destroy(); } catch {} this.peer = null; this.open = false; }
+  stop() { clearInterval(this._keep); if (this._vis) document.removeEventListener('visibilitychange', this._vis); for (const { conn } of this.peers.values()) try { conn.close(); } catch {} this.peers.clear(); try { this.peer?.destroy(); } catch {} this.peer = null; this.open = false; }
 }
 
 /** Lado celular: se conecta a la sala y manda su audio. */
@@ -87,10 +99,17 @@ export class RemoteMic {
     this.onState?.('connecting');
     const conn = this.peer.connect(peerId(this.code), { reliable: true });
     this.conn = conn;
-    conn.on('open', () => { conn.send({ hello: true, name: this.name, mode: this.mode }); this.onState?.('open'); });
+    clearTimeout(this.ct);
+    this.ct = setTimeout(() => { // si en 12 s no se abre el canal, se avisa por qué y se reintenta
+      if (conn.open || this.stopped || this.conn !== conn) return;
+      const st = conn.peerConnection?.iceConnectionState || '';
+      conn._tmo = true; try { conn.close(); } catch {}
+      this._retry('no logro conectar con la tablet' + (st ? ' (' + st + ')' : '') + ': revisá que la sala esté abierta y que los dos tengan internet; si falla, probá con el mismo wifi');
+    }, 12000);
+    conn.on('open', () => { clearTimeout(this.ct); conn.send({ hello: true, name: this.name, mode: this.mode }); this.onState?.('open'); });
     conn.on('data', (d) => { if (d && d.kick) { this.stopped = true; clearTimeout(this.rt); this.onState?.('kicked'); } });
-    conn.on('close', () => this._retry('se cortó la conexión con la tablet'));
-    conn.on('error', () => this._retry('se cortó la conexión con la tablet'));
+    conn.on('close', () => { if (!conn._tmo && this.conn === conn) this._retry('se cortó la conexión con la tablet'); });
+    conn.on('error', () => { if (!conn._tmo && this.conn === conn) this._retry('se cortó la conexión con la tablet'); });
   }
   _retry(msg) {
     if (this.stopped) return;
@@ -101,5 +120,5 @@ export class RemoteMic {
   get ready() { return !!this.conn?.open; }
   sendCtl(o) { if (o.mode) this.mode = o.mode; if (this.conn?.open) try { this.conn.send(o); } catch {} }
   send(f32) { if (this.conn?.open && this.conn.dataChannel?.bufferedAmount < 1e6) try { this.conn.send(toInt16(f32)); } catch {} }
-  stop() { this.stopped = true; clearTimeout(this.rt); try { this.conn?.close(); } catch {} try { this.peer?.destroy(); } catch {} }
+  stop() { this.stopped = true; clearTimeout(this.rt); clearTimeout(this.ct); try { this.conn?.close(); } catch {} try { this.peer?.destroy(); } catch {} }
 }

@@ -526,7 +526,7 @@ async function startRoom() {
   if (!roomCode) { roomCode = newCode(); save('tx.room', roomCode); }
   $('roomMsg').textContent = 'Abriendo la sala…';
   for (let attempt = 0; attempt < 4; attempt++) {
-    const h = new RemoteHost({ code: roomCode, opts: peerOptions(new URLSearchParams(location.search)), onJoin: remoteJoin, onAudio: remoteAudio, onLeave: remoteLeave, onCtl: remoteCtl });
+    const h = new RemoteHost({ code: roomCode, opts: peerOptions(new URLSearchParams(location.search)), onJoin: remoteJoin, onAudio: remoteAudio, onLeave: remoteLeave, onCtl: remoteCtl, onLog: addLog, onDead: () => { room = null; remotes.clear(); renderRoom(); startRoom(); } });
     try {
       await h.start(); room = h; S.roomOn = true; saveSettings();
       $('roomMsg').textContent = 'Sala abierta. Esperando celulares…'; renderRoom(); return;
