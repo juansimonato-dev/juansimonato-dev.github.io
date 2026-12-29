@@ -1352,7 +1352,7 @@ $('bkImport').onclick = () => $('bkFile').click();
 $('bkFile').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) importBackup(f); };
 
 /* ───────────── Donaciones y auspiciantes ───────────── */
-const APP_VERSION = '1.0';
+import { VERSION as APP_VERSION } from './version.js';
 /* Dentro de la app de Google Play no se muestran links de donación (la política de pagos de Play lo restringe): solo en la web */
 const IN_PLAY = (() => { try { if (/[?&]play=1/.test(location.search) || document.referrer.startsWith('android-app://')) localStorage.setItem('tx.play', '1'); return localStorage.getItem('tx.play') === '1'; } catch { return false; } })();
 let sponsorData = null;
@@ -1369,7 +1369,7 @@ function sponsorNodes(list) {
   });
 }
 function renderSponsors() {
-  $('aboutVer').textContent = 'Versión ' + APP_VERSION + '.';
+  $('aboutVer').textContent = 'Versión ' + APP_VERSION + '.'; document.querySelectorAll('.verTag').forEach((e) => { e.textContent = 'Teleo v' + APP_VERSION; });
   const d = sponsorData, list = d?.sponsors || [];
   const url = !IN_PLAY && d?.donate?.url && /^https?:\/\//.test(d.donate.url) ? d.donate.url : '';
   if (IN_PLAY) document.querySelectorAll('a[href="sitio/index.html"]').forEach((a) => { a.hidden = true; });

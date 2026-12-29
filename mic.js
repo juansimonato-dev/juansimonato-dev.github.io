@@ -1,7 +1,9 @@
 import { RemoteMic, peerOptions, normCode } from './link.js';
+import { VERSION } from './version.js';
 import { resampleLinear, SAMPLE_RATE } from './core.js';
 
 const $ = (id) => document.getElementById(id);
+document.querySelectorAll('.verTag').forEach((e) => { e.textContent = 'Teleo micrófono v' + VERSION; });
 const q = new URLSearchParams(location.search);
 const store = { get: (k) => { try { return localStorage.getItem(k) || ''; } catch { return ''; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
 $('mcName').value = store.get('tx.micName');
@@ -78,7 +80,7 @@ async function go() {
     rm = new RemoteMic({ code, name, mode, opts: peerOptions(q), onState: (s, why) => {
       if (s === 'kicked') { try { sessionStorage.setItem('tx.kicked', '1'); } catch {} $('mcExit').onclick(); return; }
       if (s !== 'open') stopTalk(true);
-      $('mcState').textContent = s === 'open' ? `✅ Conectado a la tablet como ${name}` : s === 'connecting' ? 'Conectando…' : `⚠ ${why || 'sin conexión'}. Reintentando…`;
+      $('mcState').textContent = s === 'open' ? `✅ Conectado a la tablet como ${name}` : s === 'connecting' ? (why || 'Conectando…') : `⚠ ${why || 'sin conexión'}. Reintentando…`;
       $('mcState').className = 'mcstate ' + (s === 'open' ? 'ok' : s === 'lost' ? 'bad' : '');
     } });
     $('mcJoin').hidden = true; $('mcLive').hidden = false; paintTalk();

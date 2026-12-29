@@ -88,15 +88,23 @@ export class RemoteMic {
   async start() {
     const Peer = await loadPeerLib();
     this.stopped = false;
+    this.onState?.('connecting', 'Paso 1 de 2: llamando al servicio de salas…');
     this.peer = new Peer(undefined, this.opts);
-    this.peer.on('error', (e) => this._retry(e.type === 'peer-unavailable' ? 'no encuentro esa sala: revisá el código' : 'sin conexión'));
+    this.peer.on('error', (e) => this._retry(e.type === 'peer-unavailable' ? 'no encuentro esa sala: revisá el código' : 'sin conexión con el servicio de salas (' + e.type + ')'));
     this.peer.on('disconnected', () => this._retry('sin conexión'));
-    await new Promise((res) => this.peer.on('open', res));
+    const ok = await new Promise((res) => { const t = setTimeout(() => res(false), 12000); this.peer.on('open', () => { clearTimeout(t); res(true); }); });
+    if (!ok) { // el servicio público de salas no respondió: se vuelve a empezar de cero
+      try { this.peer.destroy(); } catch {} this.peer = null;
+      if (this.stopped) return;
+      this.onState?.('lost', 'el servicio de salas no responde desde este celular (probá otra red o más tarde)');
+      this.rt = setTimeout(() => this.start(), 3000); return;
+    }
+    this.onState?.('connecting', 'Paso 2 de 2: buscando la tablet…');
     this._connect();
   }
   _connect() {
     if (this.stopped || !this.peer || this.peer.destroyed) return;
-    this.onState?.('connecting');
+    this.onState?.('connecting', 'Paso 2 de 2: buscando la tablet…');
     const conn = this.peer.connect(peerId(this.code), { reliable: true });
     this.conn = conn;
     clearTimeout(this.ct);
