@@ -1,5 +1,5 @@
 // Service worker: deja la app y el motor de voz guardados para usarla sin internet.
-const CACHE = 'teleo-v25';
+const CACHE = 'teleo-v26';
 const SHELL = [
   './', 'index.html', 'style.css', 'app.js', 'core.js', 'cloud.js', 'groq.js', 'link.js', 'version.js', 'mic.html', 'mic.js', 'manifest-mic.webmanifest', 'sponsors.json', 'mic-192.png', 'mic-512.png', 'lib/qrcode.js', 'lib/peerjs.min.js', 'worker.js', 'worklet.js',
   'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'lib/transformers.min.js',

@@ -269,6 +269,7 @@ function openSpkMenu(id) {
   $('smTitle').style.color = `var(--sp${sp.color})`;
   $('smName').value = sp.name;
   $('smMute').checked = !!sp.mute;
+  $('smVoiceHint').hidden = !!(sp.centroid && sp.centroid.length) || !!sp.remote;
   buildSwatches($('smColors'), sp.color, (i) => {
     sp.color = i; saveSpeakers(); renderChips(); rerenderAll();
     $('smTitle').style.color = `var(--sp${i})`;
@@ -281,7 +282,7 @@ function closeSpkMenu() {
   if (sp && n && n !== sp.name) { sp.name = n; saveSpeakers(); renderChips(); rerenderAll(); saveLog(); }
   $('spkMenu').hidden = true; menuId = null;
 }
-$('smMute').onchange = (e) => { const sp = speakerById(menuId); if (!sp) return; sp.mute = e.target.checked; saveSpeakers(); renderChips(); rerenderAll(); renderGateStat(); };
+$('smMute').onchange = (e) => { const sp = speakerById(menuId); if (!sp) return; sp.mute = e.target.checked; if (sp.mute && !(sp.centroid && sp.centroid.length)) setNotice(`${sp.name} no tiene la voz registrada: solo se oculta mientras la app lo tenga identificado en esta sesión. Para que se mantenga siempre, tocá su nombre → Reforzar voz.`); saveSpeakers(); renderChips(); rerenderAll(); renderGateStat(); };
 $('smOk').onclick = closeSpkMenu;
 $('smRetrain').onclick = () => { const id = menuId; closeSpkMenu(); openEnroll(id); };
 $('smDelete').onclick = () => {
@@ -506,6 +507,10 @@ function applyHostMode() {
 const setHostMic = (on) => { if (on) applyHostMode(); }; // se conserva el nombre: al cerrar la sala todo vuelve a la normalidad
 function roomUrl() { return new URL('mic.html', location.href).href + '?sala=' + roomCode; }
 
+function remoteStat() {
+  if (!remotes.size) return '';
+  return ' | celulares: ' + [...remotes.values()].map((r) => `${r.name} (${r.mode === 'open' ? 'abierto' : 'tocar/mantener'}) audio recibido ${(r.rxSec || 0).toFixed(0)} s, frases ${r.phr || 0}`).join('; ') + (micWanted ? '' : ' | OJO: el micrófono de la tablet está apagado y así no se procesa lo de los celulares');
+}
 function renderRoom() {
   $('roomCode').textContent = roomCode || '—';
   $('roomUrl').textContent = roomUrl();
@@ -514,7 +519,7 @@ function renderRoom() {
     $('roomQr').innerHTML = qr.createSvgTag({ cellSize: 4, margin: 1, scalable: true });
   } catch { $('roomQr').textContent = ''; }
   const list = [...remotes.values()];
-  $('roomList').replaceChildren(...(list.length ? list.map((r) => { const li = document.createElement('li'); const sp = speakerById(r.spkId); const t = document.createElement('span'); t.textContent = `📱 ${r.name} — conectado `; t.style.color = `var(--sp${sp?.color ?? 0})`; const kb = document.createElement('button'); kb.textContent = 'Desconectar'; kb.className = 'kick'; kb.onclick = () => { if (confirm(`¿Desconectar el celular de ${r.name}?`)) room?.kick(r.pid); }; li.append(t, kb); return li; }) : [Object.assign(document.createElement('li'), { textContent: room ? 'Todavía no se conectó ningún celular.' : '' })]));
+  $('roomList').replaceChildren(...(list.length ? list.map((r) => { const li = document.createElement('li'); const sp = speakerById(r.spkId); const t = document.createElement('span'); t.textContent = `📱 ${r.name} — conectado · ${r.mode === 'open' ? 'micrófono abierto' : 'por botón'} · ${r.lastRx && Date.now() - r.lastRx < 3000 ? '🟢 llega audio' : r.mode === 'open' ? '⚪ sin audio' : '⚪ esperando que hable'} `; t.style.color = `var(--sp${sp?.color ?? 0})`; const kb = document.createElement('button'); kb.textContent = 'Desconectar'; kb.className = 'kick'; kb.onclick = () => { if (confirm(`¿Desconectar el celular de ${r.name}?`)) room?.kick(r.pid); }; li.append(t, kb); return li; }) : [Object.assign(document.createElement('li'), { textContent: room ? 'Todavía no se conectó ningún celular.' : '' })]));
   $('roomHostMode').value = S.hostMode; $('nearBox').hidden = S.hostMode !== 'near'; $('nearSens').value = S.nearSens; $('nearMark').style.left = Math.max(0, Math.min(100, (nearThrDb() + 60) / 45 * 100)) + '%';
   const b = $('btnRoom');
   b.textContent = remotes.size ? `📱 ${remotes.size} conectado${remotes.size > 1 ? 's' : ''}` : '📱 Celulares';
@@ -580,6 +585,7 @@ function remoteCtl(pid, d) {
 }
 function remoteAudio(pid, a) {
   const r = remotes.get(pid);
+  if (r) { r.rxSec = (r.rxSec || 0) + a.length / SAMPLE_RATE; r.lastRx = Date.now(); }
   if (!r || !micWanted) return;
   if (r.mode === 'ptt') {
     if (!r.speaking) return;
@@ -595,6 +601,7 @@ function remoteAudio(pid, a) {
   if (was !== r.speaking) updateLive();
 }
 function remoteSegment(r, audio) {
+  r.phr = (r.phr || 0) + 1;
   if (enroll.stage !== 'idle') return;
   const l = { id: uid(), t: Date.now(), spk: r.spkId, text: '', pending: true };
   lines.push(l); renderLine(l);
@@ -633,7 +640,7 @@ $('roomStop').onclick = () => { if (!remotes.size || confirm('¿Cerrar la sala? 
 $('roomNew').onclick = async () => { const was = !!room; room?.stop(); room = null; remotes.clear(); setHostMic(true); roomCode = newCode(); save('tx.room', roomCode); renderRoom(); if (was || true) { await startRoom(); renderRoom(); } };
 $('roomHostMode').onchange = (e) => { S.hostMode = e.target.value; saveSettings(); applyHostMode(); renderRoom(); };
 $('nearSens').oninput = (e) => { S.nearSens = +e.target.value; saveSettings(); renderRoom(); };
-setInterval(() => { if (!$('room').hidden) renderRoom(); }, 4000);
+setInterval(() => { if (!$('room').hidden) renderRoom(); }, 2000);
 if (S.roomOn) setTimeout(() => { startRoom().then(renderRoom); }, 1500); // la sala queda abierta entre usos
 
 /* ───────────── Micrófono (escucha siempre; solo se pausa a pedido) ───────────── */
@@ -1122,7 +1129,7 @@ function finishEnrollCloud() {
 setInterval(() => {
   if (!micOn) return;
   const st = cloud?.stats, db = Math.round(20 * Math.log10(Math.max(seg?.lastRms || 0, 1e-5)));
-  addLog(`${new Date().toLocaleTimeString('es-AR')} mic ${db} dB (amplif. ×${curGain.toFixed(1)})${seg?.speaking ? ' (voz)' : ''}, ` + (cloud ? `nube: enviados ${st.sent} bloques, recibidos ${st.msgs} (${st.results} resultados, ${st.texts} con texto)${st.last ? ', último: ' + st.last : ''}` : 'sin nube'));
+  addLog(`${new Date().toLocaleTimeString('es-AR')} mic ${db} dB (amplif. ×${curGain.toFixed(1)})${seg?.speaking ? ' (voz)' : ''}, ` + (cloud ? `nube: enviados ${st.sent} bloques, recibidos ${st.msgs} (${st.results} resultados, ${st.texts} con texto)${st.last ? ', último: ' + st.last : ''}` : 'sin nube') + remoteStat());
 }, 10000);
 
 /* "Ahorrar crédito": solo se manda audio mientras alguien habla (más 0,8 s antes y 1,5 s después). Si está apagado, se manda todo. */
